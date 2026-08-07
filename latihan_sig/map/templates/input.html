@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Input Geometri</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <style>
+        body {
+            font-family: Arial;
+            margin: 20px;
+        }
+        #map {
+            height: 500px;
+            margin-top: 15px;
+        }
+        label {
+            font-weight: bold;
+        }
+        input, select, button {
+            padding: 8px;
+            margin: 5px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        table, th, td {
+            border: 1px solid #ddd;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+        }
+        th {
+            background-color: #007bff;
+            color: white;
+        }
+        .checkbox-cell {
+            text-align: center !important;
+            width: 50px;
+        }
+        .btn {
+            padding: 8px 15px;
+            margin: 5px;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        .btn-warning { background: #ffc107; color: #000; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-primary { background: #007bff; color: white; }
+    </style>
+</head>
+<body>
+    <h2>Input Data Geometri</h2>
+    
+    <form method="POST">
+        {% csrf_token %}
+        
+        <label>Nama:</label><br>
+        <input type="text" name="nama" required><br>
+        
+        <label>Jenis:</label><br>
+        <select name="jenis" id="jenis" required>
+            <option value="">Pilih jenis...</option>
+            <option value="Point">Point</option>
+            <option value="Polygon">Polygon</option>
+            <option value="Polyline">Polyline</option>
+        </select><br>
+        
+        <label>Warna:</label><br>
+        <input type="color" name="warna" value="#3388ff"><br>
+        
+        <!-- Hidden field untuk geometry -->
+        <input type="hidden" name="geometry" id="geometry" required>
+        
+        <br>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+    </form>
+    
+    <div id="map"></div>
+    
+    <hr>
+    <h2>Data Geometri</h2>
+    
+    <!-- Form hapus -->
+    <form method="POST" action="{% url 'hapus_data' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger" onclick="return confirm('Hapus data terpilih?')">Hapus Terpilih</button>
+        
+        <table>
+    <thead>
+        <tr>
+            <th class="checkbox-cell">
+                <input type="checkbox" id="selectAll" onclick="toggleSelectAll()">
+            </th>
+            <th>No</th>
+            <th>Nama</th>
+            <th>Jenis</th>
+            <th>Luas (m²)</th>
+            <th>Panjang (m)</th>
+            <th>Warna</th>
+            <th>Aksi</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for d in data %}
+        <tr>
+            <td class="checkbox-cell">
+                <input type="checkbox" name="delete_checkbox" value="{{ d.id }}" class="data-checkbox">
+            </td>
+            <td>{{ forloop.counter }}</td>
+            <td>{{ d.nama }}</td>
+            <td>{{ d.jenis }}</td>
+            <td>{{ d.luas|default:"-" }}</td>
+            <td>{{ d.panjang|default:"-" }}</td>
+            <td>
+                <div style="width: 20px; height: 20px; background: {{ d.warna }}; border: 1px solid #000;"></div>
+            </td>
+            <td>
+                <a href="{% url 'edit_data' d.id %}">
+                    <button type="button" class="btn btn-warning">Edit</button>
+                </a>
+            </td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="8">Belum ada data.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>rm>
+    
+    <br>
+    <a href="{% url 'map' %}">
+        <button type="button" class="btn btn-primary">Lihat Peta</button>
+    </a>
+    
+    <script>
+        var map = L.map("map").setView([-5.46, 122.61], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        
+        var drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+        
+        var drawControl;
+        
+        function buatToolbar() {
+            if(drawControl) {
+                map.removeControl(drawControl);
+            }
+            
+            let jenis = document.getElementById("jenis").value;
+            let option = {
+                edit: {
+                    featureGroup: drawnItems
+                },
+                draw: {
+                    rectangle: false,
+                    circle: false,
+                    circlemarker: false,
+                    marker: false,
+                    polygon: false,
+                    polyline: false
+                }
+            };
+            
+            if(jenis == "Point") {
+                option.draw.marker = true;
+            }
+            if(jenis == "Polygon") {
+                option.draw.polygon = true;
+            }
+            if(jenis == "Polyline") {
+                option.draw.polyline = true;
+            }
+            
+            drawControl = new L.Control.Draw(option);
+            map.addControl(drawControl);
+        }
+        
+        buatToolbar();
+        
+        document.getElementById("jenis").addEventListener("change", function() {
+            drawnItems.clearLayers();
+            document.getElementById("geometry").value = "";
+            buatToolbar();
+        });
+        
+        map.on(L.Draw.Event.CREATED, function(e) {
+            drawnItems.clearLayers();
+            drawnItems.addLayer(e.layer);
+            
+            let geo = e.layer.toGeoJSON();
+            document.getElementById("geometry").value = JSON.stringify(geo.geometry);
+        });
+        
+        // Fungsi pilih semua checkbox
+        function toggleSelectAll() {
+            var selectAll = document.getElementById('selectAll');
+            var checkboxes = document.querySelectorAll('.data-checkbox');
+            checkboxes.forEach(function(checkbox) {
+                checkbox.checked = selectAll.checked;
+            });
+        }
+    </script>
+</body>
+</html>

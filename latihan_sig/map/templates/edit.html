@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Edit Geometri</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <style>
+        body {
+            font-family: Arial;
+            margin: 20px;
+        }
+        #map {
+            height: 500px;
+            margin-top: 15px;
+        }
+        label {
+            font-weight: bold;
+        }
+        input, select, button {
+            padding: 8px;
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <h2>Edit Data Geometri</h2>
+    
+    <form method="POST">
+        {% csrf_token %}
+        
+        <label>Nama:</label><br>
+        <input type="text" name="nama" value="{{ data.nama }}" required><br>
+        
+        <label>Jenis:</label><br>
+        <select name="jenis" id="jenis" required>
+            <option value="Point" {% if data.jenis == "Point" %}selected{% endif %}>Point</option>
+            <option value="Polygon" {% if data.jenis == "Polygon" %}selected{% endif %}>Polygon</option>
+            <option value="Polyline" {% if data.jenis == "Polyline" %}selected{% endif %}>Polyline</option>
+        </select><br>
+        
+        <input type="hidden" name="geometry" id="geometry" value="{{ geometry }}" required>
+        
+        <br>
+        <button type="submit">Update</button>
+        <a href="{% url 'input' %}">Kembali</a>
+    </form>
+    <a href="{% url 'input' %}">
+    <button type="button">Kembali</button>
+</a>
+    <div id="map"></div>
+    
+    <script>
+        var map = L.map("map").setView([-5.46, 122.61], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        
+        var drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+        
+        // Load existing geometry
+        var existingGeometry = JSON.parse('{{ geometry|escapejs }}');
+        var layer = L.geoJSON(existingGeometry).addTo(drawnItems);
+        map.fitBounds(drawnItems.getBounds());
+        
+        var drawControl;
+        
+        function buatToolbar() {
+            if(drawControl) {
+                map.removeControl(drawControl);
+            }
+            
+            let jenis = document.getElementById("jenis").value;
+            let option = {
+                edit: {
+                    featureGroup: drawnItems,
+                    edit: {
+                        selected: true
+                    },
+                    remove: {
+                        selected: true
+                    }
+                },
+                draw: {
+                    rectangle: false,
+                    circle: false,
+                    circlemarker: false,
+                    marker: false,
+                    polygon: false,
+                    polyline: false
+                }
+            };
+            
+            if(jenis == "Point") {
+                option.draw.marker = true;
+            } else if(jenis == "Polygon") {
+                option.draw.polygon = true;
+            } else if(jenis == "Polyline") {
+                option.draw.polyline = true;
+            }
+            
+            drawControl = new L.Control.Draw(option);
+            map.addControl(drawControl);
+        }
+        
+        buatToolbar();
+        
+        // Update geometry field saat user ganti jenis
+        document.getElementById("jenis").addEventListener("change", function() {
+            // Opsional: clear layers jika ganti jenis
+            // drawnItems.clearLayers();
+            // document.getElementById("geometry").value = "";
+            buatToolbar();
+        });
+        
+        // Event saat geometry diedit (edit/resize/move)
+        map.on(L.Draw.Event.EDITED, function(e) {
+            let layers = e.layers;
+            layers.eachLayer(function(layer) {
+                let geo = layer.toGeoJSON();
+                document.getElementById("geometry").value = JSON.stringify(geo.geometry);
+            });
+        });
+        
+        // Event saat user hapus layer
+        map.on(L.Draw.Event.DELETED, function(e) {
+            let layers = e.layers;
+            layers.eachLayer(function(layer) {
+                // Reset geometry field
+                document.getElementById("geometry").value = "";
+            });
+        });
+        
+        // Event saat user gambar baru (jika ganti jenis atau hapus dulu)
+        map.on(L.Draw.Event.CREATED, function(e) {
+            drawnItems.clearLayers();
+            drawnItems.addLayer(e.layer);
+            let geo = e.layer.toGeoJSON();
+            document.getElementById("geometry").value = JSON.stringify(geo.geometry);
+        });
+    </script>
+</body>
+</html>

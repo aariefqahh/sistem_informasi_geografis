@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Peta</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <style>
+        body {
+            font-family: Arial;
+            padding: 20px;
+        }
+        #map {
+            height: 600px;
+        }
+        .menu {
+            margin-bottom: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+        }
+        
+        /* Style untuk control panel warna */
+        .control-panel {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: white;
+            padding: 15px;
+            z-index: 1000;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            max-width: 250px;
+        }
+        .control-panel h3 { margin: 0 0 10px 0; font-size: 16px; }
+        .control-panel p { font-size: 13px; color: #666; margin: 5px 0; }
+        input[type="color"] { width: 100%; height: 40px; border: none; cursor: pointer; }
+        .btn {
+            padding: 8px 15px;
+            margin: 5px;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-primary:hover { background: #0056b3; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-success { background: #28a745; color: white; }
+    </style>
+</head>
+<body>
+    <h2>Peta Lokasi</h2>
+    
+    <div class="menu">
+        <label>Nama Lokasi</label>
+        <select id="nama">
+            <option value="">-- Semua --</option>
+            {% for n in nama_lokasi %}
+            <option value="{{ n }}">{{ n }}</option>
+            {% endfor %}
+        </select>
+        <br><br>
+        
+        <label>
+            <input type="checkbox" value="Point" class="filter-jenis"> Point
+        </label>
+        <label>
+            <input type="checkbox" value="Polygon" class="filter-jenis"> Polygon
+        </label>
+        <label>
+            <input type="checkbox" value="Polyline" class="filter-jenis"> Polyline
+        </label>
+        
+        <a href="{% url 'input' %}">
+            <button type="button" class="btn btn-success">+ Tambah Data</button>
+        </a>
+    </div>
+    
+    <div id="map"></div>
+    
+    <!-- Control Panel Ganti Warna -->
+    <div class="control-panel">
+        <h3>🎨 Ganti Warna</h3>
+        <p>1. Klik fitur di peta</p>
+        <p>2. Pilih warna:</p>
+        <input type="color" id="colorPicker" value="#ff0000">
+        <button onclick="terapkanWarna()" class="btn btn-primary" style="width: 100%; margin-top: 10px;">Terapkan Warna</button>
+        <p id="status" style="font-size: 12px; margin-top: 10px;"></p>
+    </div>
+    
+    <script>
+    var map = L.map("map").setView([-5.46, 122.61], 13);
+    
+    // Base Map
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+    
+    // Layer GeoJSON
+    var geoJsonLayer = L.geoJSON(null, {
+        style: function(feature) {
+            return getFeatureStyle(feature);
+        },
+        pointToLayer: function(feature, latlng) {
+            var marker = L.circleMarker(latlng, {
+                radius: 8,
+                fillColor: feature.properties.warna || "green",
+                color: "black",
+                weight: 1,
+                fillOpacity: 1
+            });
+            attachFeatureData(marker, feature);
+            return marker;
+        },
+        onEachFeature: function(feature, layer) {
+            attachFeatureData(layer, feature);
+            
+            var popupContent = "<b>" + feature.properties.nama + "</b><br>" + 
+                               "Jenis: " + feature.properties.jenis;
+            if(feature.properties.luas) {
+                popupContent += "<br>Luas: " + feature.properties.luas.toFixed(2) + " m²";
+            }
+            if(feature.properties.panjang) {
+                popupContent += "<br>Panjang: " + feature.properties.panjang.toFixed(2) + " m";
+            }
+            popupContent += "<br>Warna: " + feature.properties.warna;
+            
+            layer.bindPopup(popupContent);
+            layer.bindTooltip(feature.properties.nama, {
+                permanent: true,
+                direction: "top"
+            });
+            
+            // Event klik untuk ganti warna
+            layer.on('click', function(e) {
+                L.DomEvent.stopPropagation(e);
+                pilihLayer(layer);
+            });
+        }
+    }).addTo(map);
+    
+    var layerTerpilih = null;
+    
+    // Fungsi attach feature data ke layer
+    function attachFeatureData(layer, feature) {
+        layer.feature = feature;
+    }
+    
+    // Fungsi dapat style feature
+    function getFeatureStyle(feature) {
+        if(feature.properties.jenis == "Polygon") {
+            return {
+                color: feature.properties.warna || "blue",
+                weight: 2,
+                fillColor: feature.properties.warna || "cyan",
+                fillOpacity: 0.4
+            };
+        }
+        if(feature.properties.jenis == "Polyline") {
+            return {
+                color: feature.properties.warna || "red",
+                weight: 4
+            };
+        }
+        return {};
+    }
+    
+    // Fungsi reset style layer
+    function resetLayerStyle(layer) {
+        if(layer instanceof L.Polygon) {
+            layer.setStyle({
+                color: layer.feature.properties.warna || 'blue',
+                fillColor: layer.feature.properties.warna || 'cyan',
+                weight: 2
+            });
+        } else if(layer instanceof L.Polyline) {
+            layer.setStyle({
+                color: layer.feature.properties.warna || 'red',
+                weight: 4
+            });
+        } else if(layer instanceof L.CircleMarker) {
+            layer.setStyle({
+                radius: 8,
+                fillColor: layer.feature.properties.warna || 'green',
+                color: 'black'
+            });
+        }
+    }
+    
+    // Fungsi pilih layer untuk ganti warna
+    function pilihLayer(layer) {
+        console.log("Layer dipilih:", layer);
+        
+        // Reset semua layer
+        geoJsonLayer.eachLayer(function(l) {
+            resetLayerStyle(l);
+        });
+        
+        layerTerpilih = layer;
+        var feature = layer.feature;
+        
+        console.log("Feature:", feature);
+        
+        // Highlight layer terpilih
+        if(layer instanceof L.Polygon) {
+            layer.setStyle({weight: 4, color: '#ffff00'});
+        } else if(layer instanceof L.Polyline) {
+            layer.setStyle({weight: 6, color: '#ffff00'});
+        } else if(layer instanceof L.CircleMarker) {
+            layer.setStyle({radius: 12, color: '#ffff00', fillColor: '#ffff00'});
+        }
+        
+        // Set color picker ke warna layer
+        document.getElementById('colorPicker').value = feature.properties.warna || '#ff0000';
+        document.getElementById('status').innerText = 'Terpilih: ' + feature.properties.nama;
+        
+        console.log("Layer terpilih berhasil:", feature.properties.nama);
+    }
+    
+    // Fungsi terapkan warna
+    function terapkanWarna() {
+        console.log("Terapkan warna dipanggil");
+        console.log("Layer terpilih:", layerTerpilih);
+        
+        if (!layerTerpilih) {
+            alert('Klik fitur di peta dulu!');
+            return;
+        }
+        
+        var warnaBaru = document.getElementById('colorPicker').value;
+        var feature = layerTerpilih.feature;
+        
+        console.log("Warna baru:", warnaBaru);
+        
+        // Update style layer
+        if(layerTerpilih instanceof L.Polygon) {
+            layerTerpilih.setStyle({
+                color: warnaBaru,
+                fillColor: warnaBaru,
+                weight: 2
+            });
+        } else if(layerTerpilih instanceof L.Polyline) {
+            layerTerpilih.setStyle({
+                color: warnaBaru,
+                weight: 4
+            });
+        } else if(layerTerpilih instanceof L.CircleMarker) {
+            layerTerpilih.setStyle({
+                radius: 8,
+                fillColor: warnaBaru,
+                color: 'black'
+            });
+        }
+        
+        // Update feature properties
+        feature.properties.warna = warnaBaru;
+        
+        // Simpan ke database via AJAX
+        fetch("{% url 'update_warna' %}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'X-CSRFToken': '{{ csrf_token }}'
+            },
+            body: 'id=' + feature.properties.id + '&warna=' + warnaBaru
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                document.getElementById('status').innerText = '✅ Warna berhasil disimpan!';
+                
+                // Update popup content
+                var popupContent = "<b>" + feature.properties.nama + "</b><br>" + 
+                                   "Jenis: " + feature.properties.jenis + "<br>" +
+                                   "Warna: " + warnaBaru;
+                if(feature.properties.luas) {
+                    popupContent += "<br>Luas: " + feature.properties.luas.toFixed(2) + " m²";
+                }
+                if(feature.properties.panjang) {
+                    popupContent += "<br>Panjang: " + feature.properties.panjang.toFixed(2) + " m";
+                }
+                layerTerpilih.getPopup().setContent(popupContent);
+                
+                // Reset highlight
+                setTimeout(function() {
+                    resetLayerStyle(layerTerpilih);
+                    document.getElementById('status').innerText = '';
+                }, 2000);
+            } else {
+                document.getElementById('status').innerText = '❌ Gagal menyimpan';
+            }
+        })
+        .catch(err => {
+            console.error("Error:", err);
+            document.getElementById('status').innerText = '❌ Error: ' + err;
+        });
+    }
+    
+    // Load Data
+    function loadData() {
+        geoJsonLayer.clearLayers();
+        
+        let nama = document.getElementById("nama").value;
+        let jenis = [];
+        
+        document.querySelectorAll(".filter-jenis:checked").forEach(function(cb) {
+            jenis.push(cb.value);
+        });
+        
+        let url = "{% url 'data_peta' %}?";
+        
+        if(nama != "") {
+            url += "nama=" + encodeURIComponent(nama) + "&";
+        }
+        
+        jenis.forEach(function(j) {
+            url += "jenis=" + j + "&";
+        });
+        
+        console.log("Loading data dari URL:", url);
+        
+        fetch(url)
+            .then(function(response) {
+                return response.json();
+            })
+            .then(function(data) {
+                console.log("Data diterima:", data);
+                geoJsonLayer.addData(data);
+                console.log("Jumlah layer:", geoJsonLayer.getLayers().length);
+                
+                if(geoJsonLayer.getLayers().length > 0) {
+                    map.fitBounds(geoJsonLayer.getBounds(), {
+                        padding: [50, 50]
+                    });
+                }
+            })
+            .catch(function(error) {
+                console.error("Error loading data:", error);
+            });
+    }
+    
+    // Event Filter
+    document.getElementById("nama").addEventListener("change", loadData);
+    
+    document.querySelectorAll(".filter-jenis").forEach(function(cb) {
+        cb.addEventListener("change", loadData);
+    });
+    
+    // Load Awal
+    loadData();
+</script>
+</body>
+</html>
